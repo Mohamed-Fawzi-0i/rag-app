@@ -8,6 +8,7 @@ DB_NAME = 'rag_history.db'
 def Get_Connection():
     connection = sqlite3.connect(DB_NAME)
     connection.row_factory = sqlite3.Row  #so a row can be read by column name
+    connection.execute('PRAGMA foreign_keys = ON')  #sqlite needs this to enforce the foreign key
     return connection
 
 #create the two tables if they are not there yet
