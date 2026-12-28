@@ -55,7 +55,7 @@ Two tables:
 | `documents` | `id`, `filename`, `page_count`, `uploaded_at` | one row for each PDF you upload |
 | `questions` | `id`, `document_id`, `question`, `asked_at` | one row for each question, with `document_id` pointing at the PDF it was asked about |
 
-`document_id` is a foreign key: it holds the `id` of a row in `documents`.
+`document_id` is a foreign key: it holds the `id` of a row in `documents`. SQLite does not enforce foreign keys unless the connection asks for it, so `db.py` runs `PRAGMA foreign_keys = ON` every time it opens the database.
 
 The sidebar runs four queries.
 
