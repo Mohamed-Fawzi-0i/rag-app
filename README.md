@@ -44,6 +44,62 @@ If neither is set, the app shows `Your API is Not Found` instead of crashing.
 
 Get a key from [Google AI Studio](https://aistudio.google.com/apikey). Both `.streamlit/secrets.toml` and `.env` are in `.gitignore`, so a key you put there is never committed.
 
+## The database
+
+The app keeps a small history in SQLite, in `rag_history.db` next to `Rag.py`. The file is created on the first run and it is in `.gitignore`, so the history stays on your machine. `db.py` holds the connection and the queries, and `Rag.py` calls it.
+
+Two tables:
+
+| Table | Columns | What it holds |
+| --- | --- | --- |
+| `documents` | `id`, `filename`, `page_count`, `uploaded_at` | one row for each PDF you upload |
+| `questions` | `id`, `document_id`, `question`, `asked_at` | one row for each question, with `document_id` pointing at the PDF it was asked about |
+
+`document_id` is a foreign key: it holds the `id` of a row in `documents`.
+
+The sidebar runs four queries.
+
+1. Every PDF, newest first:
+
+```sql
+SELECT id, filename, page_count, uploaded_at
+FROM documents
+ORDER BY uploaded_at DESC, id DESC;
+```
+
+2. The questions of one PDF:
+
+```sql
+SELECT question, asked_at
+FROM questions
+WHERE document_id = ?
+ORDER BY asked_at;
+```
+
+3. The last ten questions, each one with the name of its PDF:
+
+```sql
+SELECT q.question, q.asked_at, d.filename
+FROM questions AS q
+JOIN documents AS d ON d.id = q.document_id
+ORDER BY q.asked_at DESC, q.id DESC
+LIMIT 10;
+```
+
+4. How many questions each PDF got, the busiest first:
+
+```sql
+SELECT d.filename, COUNT(q.id) AS question_count
+FROM documents AS d
+LEFT JOIN questions AS q ON q.document_id = d.id
+GROUP BY d.id, d.filename
+ORDER BY question_count DESC;
+```
+
+The `?` in the second query is a placeholder. The value is passed to SQLite separately, so text typed by the user can never be read as SQL. That is what protects the app from SQL injection.
+
+A PDF is inserted once: Streamlit reruns the whole script on every click, so the app keeps the last file name in `st.session_state` and only inserts a row when the name changes.
+
 ## Install
 
 ```bash
@@ -79,6 +135,7 @@ and answers from that page: 25 days, plus public holidays.
 | File | What it is |
 | --- | --- |
 | `Rag.py` | the app |
+| `db.py` | the SQLite history: the two tables and the four queries |
 | `requirements.txt` | google-genai, streamlit, faiss-cpu, sentence-transformers, langchain-community, pypdf |
 | `secrets.example.toml` | the shape of the secrets file, with a placeholder key |
 | `screenshot.png` | the app after a PDF has been processed |
@@ -89,6 +146,7 @@ and answers from that page: 25 days, plus public holidays.
 - The index is rebuilt on every rerun, because Streamlit reruns the whole script on each interaction and the PDF is re-embedded each time. `@st.cache_resource` on the loading and embedding step fixes that.
 - The temporary copy of the uploaded PDF is never deleted (`delete=False` keeps it on disk).
 - API errors are not handled yet, so a wrong key or a quota error appears as a Streamlit exception.
+- The history is local: `rag_history.db` is not committed, so a fresh clone starts with an empty history.
 - `k = 1` means one page only. If the answer spans two pages, it will be missed.
 
 ## License
