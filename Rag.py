@@ -6,6 +6,7 @@ import numpy as np
 import tempfile
 from langchain_community.document_loaders import PyPDFLoader
 from sentence_transformers import SentenceTransformer
+import db
 
 try:
     api = st.secrets['GOOGLE_API_KEY']
@@ -13,6 +14,9 @@ except Exception:
     api = os.environ.get('GOOGLE_API_KEY', '')
 
 st.title('RAG Application Using Gemini AI')
+
+#create the database file and the two tables if they are not there
+db.Create_Tables()
 
 #configure google generative ai
 if api:
@@ -62,6 +66,14 @@ if upload_file is not None:
     index.add(embedding_matrix)
     st.success('PDF Processed Successfully.')
 
+    #save the pdf in the database, once for each new file
+    #(streamlit runs this whole script again on every click, so without this check
+    #the same pdf would be inserted again and again)
+    if st.session_state.get('current_file') != upload_file.name:
+        document_id = db.Save_Document(upload_file.name, len(documents))
+        st.session_state.current_file = upload_file.name  #name of the pdf in the database
+        st.session_state.document_id = document_id  #id of its row in documents
+
     user_input = st.chat_input('Please Enter Your Text...')
 
     if user_input:
@@ -69,6 +81,9 @@ if upload_file is not None:
         with st.chat_message('user'):
             st.markdown(user_input)
         st.session_state.messages.append({'role': 'user', 'content': user_input})
+
+        #save the question in the database, linked to this pdf
+        db.Save_Question(st.session_state.document_id, user_input)
 
         question_embedding = embedding_model.encode([user_input])
 
@@ -93,3 +108,38 @@ if upload_file is not None:
 
 else:
     st.write('Please, Upload a PDF File.')
+
+#sidebar: the history comes from the database, not from the session
+with st.sidebar:
+    st.header('History')
+
+    st.subheader('Uploaded PDFs')
+    uploaded_pdfs = db.Get_Documents()
+    if uploaded_pdfs:
+        for row in uploaded_pdfs:
+            st.write(f"{row['filename']} — {row['page_count']} pages — {row['uploaded_at']}")
+    else:
+        st.write('No PDFs yet.')
+
+    st.subheader('Questions per PDF')
+    question_counts = db.Get_Question_Counts()
+    if question_counts:
+        for row in question_counts:
+            word = 'question' if row['question_count'] == 1 else 'questions'
+            st.write(f"{row['filename']} — {row['question_count']} {word}")
+    else:
+        st.write('No questions yet.')
+
+    st.subheader('Recent questions')
+    recent_questions = db.Get_Recent_Questions()
+    if recent_questions:
+        for row in recent_questions:
+            st.write(f"{row['question']} — {row['filename']} — {row['asked_at']}")
+    else:
+        st.write('No questions yet.')
+
+    #the questions of the pdf that is open right now
+    if st.session_state.get('document_id') and upload_file is not None:
+        st.subheader(f"Questions about {upload_file.name}")
+        for row in db.Get_Document_Questions(st.session_state.document_id):
+            st.write(f"{row['question']} — {row['asked_at']}")
